@@ -78,10 +78,14 @@ jobs:
           make toolchain/install -j$(nproc)
           make package/feeds/packages/rust/host/compile -j$(nproc) V=s
 
-          # 检查 OpenWrt 自己的 Rust sysroot 中是否包含 aarch64-unknown-linux-musl 的 core 库
-          SYSROOT=$(./staging_dir/hostpkg/bin/rustc --print sysroot)
+          # 动态查找 OpenWrt 实际安装的 rustc 路径（兼容新版 Rust 目录结构）
+          RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable | head -n 1)
+          echo "找到 OpenWrt rustc: $RUSTC_BIN"
+          SYSROOT=$("$RUSTC_BIN" --print sysroot)
+          echo "OpenWrt Rust sysroot: $SYSROOT"
+
           if [ ! -d "$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib" ]; then
-            RUSTC_VER=$(./staging_dir/hostpkg/bin/rustc --version | awk '{print $2}')
+            RUSTC_VER=$("$RUSTC_BIN" --version | awk '{print $2}')
             echo "检测到缺失 aarch64-unknown-linux-musl 目标库，正在为 Rust $RUSTC_VER 自动补齐..."
             rustup toolchain install "$RUSTC_VER" --profile minimal
             rustup target add aarch64-unknown-linux-musl --toolchain "$RUSTC_VER"
