@@ -28,7 +28,6 @@ jobs:
             mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
             python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
             unzip vim wget xmlto xxd zlib1g-dev
-          rustup target add aarch64-unknown-linux-musl || true
 
       - name: 2. 拉取原版源码 (refactor 分支)
         run: |
@@ -40,12 +39,13 @@ jobs:
         with:
           path: |
             openwrt/dl
-            openwrt/staging_dir/host*
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-taurus-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
+          key: openwrt-taurus-v2-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
           restore-keys: |
-            openwrt-taurus-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
-            openwrt-taurus-
+            openwrt-taurus-v2-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
+            openwrt-taurus-v2-
 
       - name: 4. 更新并安装官方 Feeds
         working-directory: openwrt
@@ -62,22 +62,19 @@ jobs:
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
           CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
-          # CONFIG_RUST_SCCACHE is not set
           EOF
           make defconfig
-          sed -i 's/CONFIG_RUST_DOWNLOAD_CI_LLVM=y/# CONFIG_RUST_DOWNLOAD_CI_LLVM is not set/g' .config || true
-          make defconfig
 
-      - name: 6. 修正缓存时间戳（防止重复编译工具链）
-        if: steps.cache-openwrt.outputs.cache-hit == 'true' || steps.cache-openwrt.outputs.cache-primary-key != ''
+      - name: 6. 修正缓存时间戳并验证 Rust 工具链
         working-directory: openwrt
         run: |
-          find staging_dir/host* staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
+          find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
 
-      - name: 7. 下载增量源码包并编译
+      - name: 7. 下载源码包并编译（自动修复 Rust 预编译包异常）
         working-directory: openwrt
         run: |
           make download -j$(nproc)
+          make toolchain/install -j$(nproc) V=s
           make -j$(nproc) || make -j1 V=s
 
       - name: 8. 上传编译产物
@@ -96,9 +93,7 @@ jobs:
               repo: context.repo.repo,
               per_page: 100
             });
-            // 按最后访问时间从新到旧排序
             const sorted = caches.actions_caches.sort((a, b) => new Date(b.last_accessed_at) - new Date(a.last_accessed_at));
-            // 保留最新 1 份，删除其余所有旧缓存
             for (const cache of sorted.slice(1)) {
               await github.rest.actions.deleteActionsCacheById({
                 owner: context.repo.owner,
