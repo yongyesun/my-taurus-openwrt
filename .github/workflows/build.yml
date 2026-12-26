@@ -31,7 +31,7 @@ jobs:
 
       - name: 2. 拉取原版源码 (refactor 分支)
         run: |
-          git clone --depth 1 -b refactor https://github.com openwrt
+          git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
       - name: 3. 恢复工具链与下载包缓存
         id: cache-openwrt
