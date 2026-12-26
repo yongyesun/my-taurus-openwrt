@@ -33,7 +33,7 @@ jobs:
         run: |
           git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
-      - name: 3. 恢复工具链与下载包缓存
+      - name: 3. 恢复工具链与下载包缓存 (使用全新 v3 Key 隔离旧缓存)
         id: cache-openwrt
         uses: actions/cache@v4
         with:
@@ -42,10 +42,10 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-taurus-v2-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
+          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
           restore-keys: |
-            openwrt-taurus-v2-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
-            openwrt-taurus-v2-
+            openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
+            openwrt-taurus-v3-
 
       - name: 4. 更新并安装官方 Feeds
         working-directory: openwrt
@@ -65,25 +65,44 @@ jobs:
           EOF
           make defconfig
 
-      - name: 6. 修正缓存时间戳并验证 Rust 工具链
+      - name: 6. 修正缓存时间戳
         working-directory: openwrt
         run: |
           find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
 
-      - name: 7. 下载源码包并编译（自动修复 Rust 预编译包异常）
+      - name: 7. 构建工具链并自动补齐 Rust 目标标准库
         working-directory: openwrt
         run: |
           make download -j$(nproc)
-          make toolchain/install -j$(nproc) V=s
+          make tools/install -j$(nproc)
+          make toolchain/install -j$(nproc)
+          make package/feeds/packages/rust/host/compile -j$(nproc) V=s
+
+          # 检查 OpenWrt 自己的 Rust sysroot 中是否包含 aarch64-unknown-linux-musl 的 core 库
+          SYSROOT=$(./staging_dir/hostpkg/bin/rustc --print sysroot)
+          if [ ! -d "$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib" ]; then
+            RUSTC_VER=$(./staging_dir/hostpkg/bin/rustc --version | awk '{print $2}')
+            echo "检测到缺失 aarch64-unknown-linux-musl 目标库，正在为 Rust $RUSTC_VER 自动补齐..."
+            rustup toolchain install "$RUSTC_VER" --profile minimal
+            rustup target add aarch64-unknown-linux-musl --toolchain "$RUSTC_VER"
+            SRC_SYSROOT=$(rustup run "$RUSTC_VER" rustc --print sysroot)
+            mkdir -p "$SYSROOT/lib/rustlib"
+            cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
+          fi
+          ls -la "$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib/"
+
+      - name: 8. 正式编译固件
+        working-directory: openwrt
+        run: |
           make -j$(nproc) || make -j1 V=s
 
-      - name: 8. 上传编译产物
+      - name: 9. 上传编译产物
         uses: actions/upload-artifact@v4
         with:
           name: OpenWrt-${{ inputs.device_profile }}-dnscrypt
           path: openwrt/bin/targets/taurus/generic/*
 
-      - name: 9. 清理历史旧缓存（保留最新 1 份）
+      - name: 10. 清理历史旧缓存（保留最新 1 份）
         if: always()
         uses: actions/github-script@v7
         with:
@@ -102,3 +121,4 @@ jobs:
               });
               console.log(`已清理旧缓存: ${cache.key} (${Math.round(cache.size_in_bytes / 1024 / 1024)} MB)`);
             }
+
