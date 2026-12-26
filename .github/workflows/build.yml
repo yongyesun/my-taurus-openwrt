@@ -28,6 +28,7 @@ jobs:
             mkisofs msmtp nano ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools \
             python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
             unzip vim wget xmlto xxd zlib1g-dev
+          rustup target add aarch64-unknown-linux-musl || true
 
       - name: 2. 拉取原版源码 (refactor 分支)
         run: |
@@ -61,7 +62,10 @@ jobs:
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
           CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
+          # CONFIG_RUST_SCCACHE is not set
           EOF
+          make defconfig
+          sed -i 's/CONFIG_RUST_DOWNLOAD_CI_LLVM=y/# CONFIG_RUST_DOWNLOAD_CI_LLVM is not set/g' .config || true
           make defconfig
 
       - name: 6. 修正缓存时间戳（防止重复编译工具链）
