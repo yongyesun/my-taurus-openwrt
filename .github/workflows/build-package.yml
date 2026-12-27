@@ -83,7 +83,8 @@ jobs:
         run: |
           make tools/install -j$(nproc)
           make toolchain/install -j$(nproc)
-          # 仅编译选中的软件包及它们的所有底层依赖（不编译内核与镜像）
+          make target/linux/compile -j$(nproc)
+
           for pkg in ${{ inputs.packages }}; do
             make package/${pkg}/download -j$(nproc)
             make package/${pkg}/compile -j$(nproc) || make package/${pkg}/compile -j1 V=s
