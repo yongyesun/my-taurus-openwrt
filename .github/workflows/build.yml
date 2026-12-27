@@ -53,28 +53,25 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 5. 自动探测上游真实机型符号并生成配置
+      - name: 5. 精确锁定 Taurus/RTL9617C 目标架构与机型
         working-directory: openwrt
         run: |
-          echo "=== 上游仓库支持的所有设备符号列表 ==="
-          grep -rn "define Device/" target/linux/ || true
+          # 直接在 taurus 和 rtl9617c 目录下查找（忽略其他无关架构）
+          TARGET_DIR=$(find target/linux -maxdepth 1 -type d \( -name "taurus" -o -name "rtl9617c" \) | head -n 1)
+          TARGET_NAME=$(basename "$TARGET_DIR")
+          echo "=== ${TARGET_NAME} 架构下的所有设备列表 ==="
+          grep -rn "define Device/" "$TARGET_DIR" || true
 
-          # 自动查找包含输入关键词（默认 tianyi_tyfza1_2p5g）的真实 Device 名称
-          DEVICE_NAME=$(grep -rh "define Device/" target/linux/ | awk '{print $2}' | grep -i "${{ inputs.device_profile }}" | head -n 1)
-          # 兼容连字符与下划线差异（例如自动匹配 tianyi_tyfza1_2p5g 或 tianyi-tyfza1-2p5g）
-          if [ -z "$DEVICE_NAME" ]; then
-            ALT_PROFILE=$(echo "${{ inputs.device_profile }}" | tr '_-' '-_')
-            DEVICE_NAME=$(grep -rh "define Device/" target/linux/ | awk '{print $2}' | grep -iE "${{ inputs.device_profile }}|${ALT_PROFILE}" | head -n 1)
-          fi
+          # 自动匹配 tianyi_tyfza1_2p5g 或 tianyi-tyfza1-2p5g
+          ALT_PROFILE=$(echo "${{ inputs.device_profile }}" | tr '_-' '-_')
+          DEVICE_NAME=$(grep -rh "define Device/" "$TARGET_DIR" | awk '{print $2}' | grep -iE "${{ inputs.device_profile }}|${ALT_PROFILE}" | head -n 1)
 
           if [ -z "$DEVICE_NAME" ]; then
-            echo "::error::未找到匹配 ${{ inputs.device_profile }} 的设备，请查看上方打印的设备列表！"
+            echo "::error::未在 $TARGET_DIR 中找到匹配 ${{ inputs.device_profile }} 的设备！"
             exit 1
           fi
 
-          # 自动获取 target 名称（taurus 或 rtl9617c）
-          TARGET_NAME=$(find target/linux -maxdepth 1 -mindepth 1 -type d ! -name "generic" -exec basename {} \; | head -n 1)
-          echo "自动锁定 Target: $TARGET_NAME | Device: $DEVICE_NAME"
+          echo "最终锁定: TARGET=${TARGET_NAME} | DEVICE=${DEVICE_NAME}"
 
           cat << EOF > .config
           CONFIG_TARGET_${TARGET_NAME}=y
@@ -104,7 +101,9 @@ jobs:
           EOF
 
           make defconfig
-          grep -E "^CONFIG_TARGET_.*_DEVICE_.*=y" .config
+          # 严格校验最终生成的 .config 必须是目标机型，绝不允许回落到其他架构
+          grep -E "^CONFIG_TARGET_(taurus|rtl9617c)_generic_DEVICE_${DEVICE_NAME}=y" .config \
+            || { echo "::error::架构配置回落异常！"; exit 1; }
 
       - name: 6. 修正缓存时间戳
         working-directory: openwrt
