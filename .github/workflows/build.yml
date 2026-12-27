@@ -76,24 +76,23 @@ jobs:
           make download -j$(nproc)
           make tools/install -j$(nproc)
           make toolchain/install -j$(nproc)
-          make package/feeds/packages/rust/host/compile -j$(nproc) V=s
 
-          # 动态查找 OpenWrt 实际安装的 rustc 路径（兼容新版 Rust 目录结构）
-          RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable | head -n 1)
-          echo "找到 OpenWrt rustc: $RUSTC_BIN"
+          # 只有在缓存未命中（即 staging_dir 里还没有 rustc）时，才执行编译
+          RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable 2>/dev/null | head -n 1)
+          if [ -z "$RUSTC_BIN" ]; then
+            make package/feeds/packages/rust/host/compile -j$(nproc) V=s
+            RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable | head -n 1)
+          fi
+
           SYSROOT=$("$RUSTC_BIN" --print sysroot)
-          echo "OpenWrt Rust sysroot: $SYSROOT"
-
           if [ ! -d "$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib" ]; then
             RUSTC_VER=$("$RUSTC_BIN" --version | awk '{print $2}')
-            echo "检测到缺失 aarch64-unknown-linux-musl 目标库，正在为 Rust $RUSTC_VER 自动补齐..."
             rustup toolchain install "$RUSTC_VER" --profile minimal
             rustup target add aarch64-unknown-linux-musl --toolchain "$RUSTC_VER"
             SRC_SYSROOT=$(rustup run "$RUSTC_VER" rustc --print sysroot)
             mkdir -p "$SYSROOT/lib/rustlib"
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
-          ls -la "$SYSROOT/lib/rustlib/aarch64-unknown-linux-musl/lib/"
 
       - name: 8. 正式编译固件
         working-directory: openwrt
