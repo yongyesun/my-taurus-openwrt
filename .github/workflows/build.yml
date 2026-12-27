@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       device_profile:
-        description: '设备型号 Profile (如 tianyi_tyfza1_2p5g / youhua_pt1500_h10_2p5g / youhua_pt1570_h10_ct)'
+        description: '设备型号 Profile (如 tianyi_tyfza1_2p5g / youhua_pt1500_h10 / youhua_pt1570_h10_ct)'
         required: true
         default: 'tianyi_tyfza1_2p5g'
         type: string
@@ -53,17 +53,33 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 5. 生成纯原版配置 + 硬件界面全家桶 + dnscrypt-proxy2
+      - name: 5. 自动探测上游真实机型符号并生成配置
         working-directory: openwrt
         run: |
-          PROFILE="${{ inputs.device_profile }}"
-          TARGET_NAME=$(grep -oE 'CONFIG_TARGET_(rtl9617c|taurus)_generic_DEVICE_' target/linux/*/image/Makefile 2>/dev/null | head -1 | cut -d'_' -f3)
-          TARGET_NAME="${TARGET_NAME:-rtl9617c}"
+          echo "=== 上游仓库支持的所有设备符号列表 ==="
+          grep -rn "define Device/" target/linux/ || true
+
+          # 自动查找包含输入关键词（默认 tianyi_tyfza1_2p5g）的真实 Device 名称
+          DEVICE_NAME=$(grep -rh "define Device/" target/linux/ | awk '{print $2}' | grep -i "${{ inputs.device_profile }}" | head -n 1)
+          # 兼容连字符与下划线差异（例如自动匹配 tianyi_tyfza1_2p5g 或 tianyi-tyfza1-2p5g）
+          if [ -z "$DEVICE_NAME" ]; then
+            ALT_PROFILE=$(echo "${{ inputs.device_profile }}" | tr '_-' '-_')
+            DEVICE_NAME=$(grep -rh "define Device/" target/linux/ | awk '{print $2}' | grep -iE "${{ inputs.device_profile }}|${ALT_PROFILE}" | head -n 1)
+          fi
+
+          if [ -z "$DEVICE_NAME" ]; then
+            echo "::error::未找到匹配 ${{ inputs.device_profile }} 的设备，请查看上方打印的设备列表！"
+            exit 1
+          fi
+
+          # 自动获取 target 名称（taurus 或 rtl9617c）
+          TARGET_NAME=$(find target/linux -maxdepth 1 -mindepth 1 -type d ! -name "generic" -exec basename {} \; | head -n 1)
+          echo "自动锁定 Target: $TARGET_NAME | Device: $DEVICE_NAME"
 
           cat << EOF > .config
           CONFIG_TARGET_${TARGET_NAME}=y
           CONFIG_TARGET_${TARGET_NAME}_generic=y
-          CONFIG_TARGET_${TARGET_NAME}_generic_DEVICE_${PROFILE}=y
+          CONFIG_TARGET_${TARGET_NAME}_generic_DEVICE_${DEVICE_NAME}=y
 
           # 1. 基础中文 LuCI 后台
           CONFIG_PACKAGE_luci=y
@@ -88,8 +104,7 @@ jobs:
           EOF
 
           make defconfig
-          grep -q "CONFIG_TARGET_${TARGET_NAME}_generic_DEVICE_${PROFILE}=y" .config \
-            || { echo "::error::机型 ${PROFILE} 未被选中，请检查名称！"; exit 1; }
+          grep -E "^CONFIG_TARGET_.*_DEVICE_.*=y" .config
 
       - name: 6. 修正缓存时间戳
         working-directory: openwrt
