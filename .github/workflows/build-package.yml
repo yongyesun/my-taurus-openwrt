@@ -1,17 +1,17 @@
-name: Build Single Package (IPK/APK)
+name: Build Single Package (LuCI / IPK / APK)
 
 on:
   workflow_dispatch:
     inputs:
-      package_name:
-        description: '要单独编译的插件包名 (例如 dnscrypt-proxy2 或 luci-app-upnp)'
+      packages:
+        description: '要编译的包名（空格分隔，如 luci luci-i18n-base-zh-cn）'
         required: true
-        default: 'dnscrypt-proxy2'
+        default: 'luci luci-i18n-base-zh-cn'
         type: string
       device_profile:
-        description: '设备型号 Profile (需与固件保持一致以确保架构匹配)'
+        description: '设备型号 Profile（需与固件一致）'
         required: true
-        default: 'tianyi_tyfza1-2p5g'
+        default: 'tianyi_tyfza1_2p5g'
         type: string
 
 jobs:
@@ -34,17 +34,18 @@ jobs:
         run: |
           git clone --depth 1 -b refactor https://github.com openwrt
 
-      - name: 3. 恢复完整固件编译时的缓存 (只读复用)
+      - name: 3. 只读恢复完整固件编译时的 v3 缓存
         id: cache-openwrt
         uses: actions/cache/restore@v4
         with:
           path: |
             openwrt/dl
-            openwrt/staging_dir/host*
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-taurus-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
+          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
           restore-keys: |
-            openwrt-taurus-
+            openwrt-taurus-v3-
 
       - name: 4. 更新并安装官方 Feeds
         working-directory: openwrt
@@ -52,36 +53,50 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: 5. 生成配置并选中目标插件
+      - name: 5. 生成配置并选中 LuCI 及全部依赖
         working-directory: openwrt
         run: |
-          cat << 'EOF' > .config
-          CONFIG_TARGET_taurus=y
-          CONFIG_TARGET_taurus_generic=y
-          CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
-          CONFIG_PACKAGE_${{ inputs.package_name }}=y
+          PROFILE="${{ inputs.device_profile }}"
+          TARGET_NAME=$(grep -oE 'CONFIG_TARGET_(rtl9617c|taurus)_generic_DEVICE_' target/linux/*/image/Makefile 2>/dev/null | head -1 | cut -d'_' -f3)
+          TARGET_NAME="${TARGET_NAME:-taurus}"
+
+          cat << EOF > .config
+          CONFIG_TARGET_${TARGET_NAME}=y
+          CONFIG_TARGET_${TARGET_NAME}_generic=y
+          CONFIG_TARGET_${TARGET_NAME}_generic_DEVICE_${PROFILE}=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           EOF
+
+          for pkg in ${{ inputs.packages }}; do
+            echo "CONFIG_PACKAGE_${pkg}=y" >> .config
+          done
+
           make defconfig
 
       - name: 6. 修正缓存时间戳
-        if: steps.cache-openwrt.outputs.cache-hit != ''
         working-directory: openwrt
         run: |
-          find staging_dir/host* staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
+          find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
 
-      - name: 7. 仅编译目标插件及其依赖
+      - name: 7. 编译所有选中的包及其完整依赖树
         working-directory: openwrt
         run: |
-          make package/${{ inputs.package_name }}/download V=s
-          make package/${{ inputs.package_name }}/compile -j$(nproc) V=s
+          make tools/install -j$(nproc)
+          make toolchain/install -j$(nproc)
+          # 仅编译选中的软件包及它们的所有底层依赖（不编译内核与镜像）
+          for pkg in ${{ inputs.packages }}; do
+            make package/${pkg}/download -j$(nproc)
+            make package/${pkg}/compile -j$(nproc) || make package/${pkg}/compile -j1 V=s
+          done
+          make package/index
 
-      - name: 8. 收集并上传编译出的安装包
+      - name: 8. 打包全部生成的 IPK/APK 及其本地软件源索引
         run: |
           mkdir -p pkg_output
-          find openwrt/bin/packages/ -type f \( -name "*.ipk" -o -name "*.apk" \) -exec cp {} pkg_output/ \;
-        
+          cp -r openwrt/bin/packages/* pkg_output/
+
       - name: 9. 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: Package-${{ inputs.package_name }}
+          name: Packages-LuCI-${{ inputs.device_profile }}
           path: pkg_output/*
