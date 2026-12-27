@@ -60,6 +60,7 @@ jobs:
           CONFIG_TARGET_taurus=y
           CONFIG_TARGET_taurus_generic=y
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
+          CONFIG_PACKAGE_luci=y
           CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
           EOF
