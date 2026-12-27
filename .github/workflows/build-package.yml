@@ -85,10 +85,12 @@ jobs:
           make toolchain/install -j$(nproc)
           make target/linux/compile -j$(nproc)
 
-          for pkg in ${{ inputs.packages }}; do
-            make package/${pkg}/download -j$(nproc)
-            make package/${pkg}/compile -j$(nproc) || make package/${pkg}/compile -j1 V=s
-          done
+          # 先下载所有已选中包的源码
+          make download -j$(nproc)
+
+          # 编译 luci 及其全部依赖（包括 luci-base 与已勾选的中文语言包）
+          make package/feeds/luci/luci/compile -j$(nproc) || make package/feeds/luci/luci/compile -j1 V=s
+          make package/feeds/luci/luci-base/compile -j$(nproc) || make package/feeds/luci/luci-base/compile -j1 V=s
           make package/index
 
       - name: 8. 打包全部生成的 IPK/APK 及其本地软件源索引
