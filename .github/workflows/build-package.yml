@@ -32,7 +32,7 @@ jobs:
 
       - name: 2. 拉取原版源码 (refactor 分支)
         run: |
-          git clone --depth 1 -b refactor https://github.com openwrt
+          git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
       - name: 3. 只读恢复完整固件编译时的 v3 缓存
         id: cache-openwrt
