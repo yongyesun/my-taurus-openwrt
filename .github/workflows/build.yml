@@ -66,17 +66,15 @@ jobs:
           CONFIG_LUCI_LANG_zh_Hans=y
 
           # 2. PON 光猫控制面与 DDMI 光功率/CPU 调频界面
-          CONFIG_PACKAGE_rtl9617c-pon-control=y
           CONFIG_PACKAGE_luci-app-rtl9617c-pon=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y
 
           # 3. 双核 800MHz PE 协处理器与 Wi-Fi WFO 硬件加速界面
-          CONFIG_PACKAGE_rtl9617c-pe-offload=y
-          CONFIG_PACKAGE_rtl9617c-wfo=y
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
 
           # 4. 天邑 TYFZA1 FTTR 全光组网控制面
-          CONFIG_PACKAGE_openwrt-fttr=y
-          CONFIG_PACKAGE_luci-app-fttr=y
+          #CONFIG_PACKAGE_openwrt-fttr=y
+          #CONFIG_PACKAGE_luci-app-fttr=y
 
           # 5. 智能硬件流控 v2（禁用互斥的 v1）与 dnscrypt-proxy2
           # CONFIG_PACKAGE_luci-app-rtl9617c-qos is not set
