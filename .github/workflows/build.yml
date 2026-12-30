@@ -54,23 +54,27 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-          # 2. 清理内置源中可能存在的同名旧包
+          # 2. 清理原仓库中可能自带的同名旧版 FTTR 包
           rm -rf package/feeds/*/openwrt-fttr package/feeds/*/tyfza1-cane-fpga package/feeds/*/h3c-fmcs package/feeds/*/fiberhome-fsl package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
 
-          # 3. 直接克隆 LazuliKao/openwrt-fttr 到 package/fttr-src（绕开 feeds.index 索引机制）
-          git clone --depth 1 https://github.com/LazuliKao/openwrt-fttr.git package/fttr-src
+          # 3. 克隆 LazuliKao/openwrt-fttr 并将其中的软件包目录平铺移动到 package/ 下
+          # （关键：OpenWrt 扫描 package/ 深度有限，必须把子目录直接放进 package/ 顶层）
+          git clone --depth 1 https://github.com/LazuliKao/openwrt-fttr.git /tmp/openwrt-fttr
+          rm -rf package/fttr package/tyfza1-cane-fpga package/h3c-fmcs package/fiberhome-fsl package/fttr-omci-agent
+          cp -r /tmp/openwrt-fttr/fttr /tmp/openwrt-fttr/tyfza1-cane-fpga /tmp/openwrt-fttr/h3c-fmcs /tmp/openwrt-fttr/fiberhome-fsl /tmp/openwrt-fttr/fttr-omci-agent package/ 2>/dev/null || true
 
-          # 4. 兼容 TARGET_taurus 架构标识（同时替换 Makefile 与 Config.in 中的 rtl9617c 标识）
-          find package/fttr-src -type f \( -name "Makefile" -o -name "Config.in" \) -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} +
+          # 4. 兼容 TARGET_taurus 架构标识
+          find package/fttr package/tyfza1-cane-fpga package/h3c-fmcs package/fiberhome-fsl -type f \( -name "Makefile" -o -name "Config.in" \) -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} + 2>/dev/null || true
           
           # 5. 克隆 crysister 增强版 LuCI 界面到 package/ 目录
+          rm -rf package/luci-app-fttr
           git clone --depth 1 https://github.com/crysister/luci-app-rtl9617c-fttr package/luci-app-fttr
 
-          # 6. 强制刷新 OpenWrt 包信息缓存并打印 fttr 包的实际依赖条件
+          # 6. 强制刷新 OpenWrt 包元数据缓存并验证是否扫描成功
           rm -rf tmp/
           make defconfig > /dev/null
           echo "=== 扫描到的 FTTR 包元数据 ==="
-          grep -A 15 -E "^Package: (openwrt-fttr|luci-app-fttr|luci-app-rtl9617c-fttr|tyfza1-cane-fpga)" tmp/.packageinfo || true
+          grep -A 12 -E "^Package: (openwrt-fttr|luci-app-fttr|luci-app-rtl9617c-fttr|kmod-tyfza1-cane-fpga)" tmp/.packageinfo || true
 
       - name: 5. 生成 Taurus 架构与目标机型配置
         working-directory: openwrt
@@ -79,6 +83,9 @@ jobs:
           CONFIG_TARGET_taurus=y
           CONFIG_TARGET_taurus_generic=y
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
+
+          # 清空原仓库自带的 OVERRIDE_PKGS 锁定，允许编译源码版 fttr
+          CONFIG_OVERRIDE_PKGS=""
 
           # 1. 基础中文 LuCI 后台
           CONFIG_PACKAGE_luci=y
@@ -94,7 +101,6 @@ jobs:
           # 4. 天邑 TYFZA1 FTTR 全光组网控制面（LazuliKao 后端 + crysister 前端）
           CONFIG_PACKAGE_openwrt-fttr=y
           CONFIG_PACKAGE_luci-app-fttr=y
-          CONFIG_PACKAGE_luci-app-rtl9617c-fttr=y
           CONFIG_PACKAGE_kmod-tyfza1-cane-fpga=y
           CONFIG_PACKAGE_ip-full=y
           CONFIG_FTTR_PLATFORM_TIANYI_TYFZA1=y
