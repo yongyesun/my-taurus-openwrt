@@ -1,13 +1,24 @@
-name: Build Pure Taurus OpenWrt
+name: Build Taurus OpenWrt Full
 
 on:
   workflow_dispatch:
     inputs:
       device_profile:
-        description: '设备型号 Profile (如 tianyi_tyfza1_2p5g / youhua_pt1500_h10 / youhua_pt1570_h10_ct)'
+        description: '设备型号 Profile'
         required: true
         default: 'tianyi_tyfza1_2p5g'
-        type: string
+        type: choice
+        options:
+          - tianyi_tyfza1_2p5g
+          - tianyi_tyfza1_2p5g_asic
+          - tianyi_tyfza1_4ge
+          - tianyi_tyfza1_4ge_asic
+          - tianyi_tyfca1_2p5g
+          - youhua_pt1500_h10_2p5g
+          - youhua_pt1500_h01_2p5g
+          - youhua_pt1570_h10_cu_2p5g
+          - youhua_pt1570_h10_ct_2p5g
+          - youhua_pt1570_r10_4ge
 
 permissions:
   contents: read
@@ -17,7 +28,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - name: 1. 清理磁盘空间并安装依赖
+      - name: 1. 清理磁盘空间并安装构建依赖
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
           sudo apt-get update
@@ -29,12 +40,11 @@ jobs:
             python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl \
             unzip vim wget xmlto xxd zlib1g-dev clang lld llvm
 
-      - name: 2. 拉取原版源码 (refactor 分支)
+      - name: 2. 拉取主仓库源码
         run: |
           git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
-      - name: 3. 恢复工具链与下载包缓存 (使用全新 v3 Key 隔离旧缓存)
-        id: cache-openwrt
+      - name: 3. 恢复工具链与下载缓存
         uses: actions/cache@v4
         with:
           path: |
@@ -42,70 +52,65 @@ jobs:
             openwrt/staging_dir/host
             openwrt/staging_dir/hostpkg
             openwrt/staging_dir/toolchain-*
-          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: taurus-v5-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
           restore-keys: |
-            openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
-            openwrt-taurus-v3-
+            taurus-v5-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
+            taurus-v5-
 
-      - name: 4. 更新并安装官方 Feeds
+      - name: 4. 更新并安装内置 Feeds
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          
-      - name: 5. 生成 Taurus 架构与目标机型配置
+
+      - name: 5. 生成全功能配置
         working-directory: openwrt
         run: |
-          cat << 'EOF' > .config
+          cat << EOF > .config
           CONFIG_TARGET_taurus=y
           CONFIG_TARGET_taurus_generic=y
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
 
-          # 1. 基础中文 LuCI 后台
+          # 中文后台
           CONFIG_PACKAGE_luci=y
           CONFIG_LUCI_LANG_zh_Hans=y
 
-          # 2. PON 光猫控制面与 DDMI 光功率/CPU 调频界面
+          # 全套 Taurus 硬件控制与卸载
           CONFIG_PACKAGE_luci-app-rtl9617c-pon=y
-          CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y
-
-          # 3. 双核 800MHz PE 协处理器与 Wi-Fi WFO 硬件加速界面
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
-
-          # 4. 天邑 TYFZA1 FTTR 全光组网控制面
-          #CONFIG_PACKAGE_openwrt-fttr=y
-          CONFIG_PACKAGE_luci-app-fttr=y
-
-          # 5. 智能硬件流控 v2（禁用互斥的 v1）与 dnscrypt-proxy2
-          # CONFIG_PACKAGE_luci-app-rtl9617c-qos is not set
+          CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
           CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2=y
-          
           CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
           CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y
 
+          # FTTR 全光组网控制面与后端
+          CONFIG_PACKAGE_openwrt-fttr=y
+          CONFIG_PACKAGE_luci-app-fttr=y
+
+          # 社区概览挂件与加密 DNS
+          CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-client-stats=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
           EOF
 
           make defconfig
-          grep -E "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config \
-            || { echo "::error::机型 ${{ inputs.device_profile }} 未被选中！"; exit 1; }
+          grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config
+          grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
 
-      - name: 6. 修正缓存时间戳
+      - name: 6. 修正缓存时间戳并准备 Rust 工具链
         working-directory: openwrt
         run: |
           find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
-
-      - name: 7. 构建工具链并自动补齐 Rust 目标标准库
-        working-directory: openwrt
-        run: |
           make download -j$(nproc)
           make tools/install -j$(nproc)
           make toolchain/install -j$(nproc)
 
-          # 只有在缓存未命中（即 staging_dir 里还没有 rustc）时，才执行编译
           RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable 2>/dev/null | head -n 1)
           if [ -z "$RUSTC_BIN" ]; then
-            make package/feeds/packages/rust/host/compile -j$(nproc) V=s
+            make package/feeds/packages/rust/host/compile -j$(nproc)
             RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable | head -n 1)
           fi
 
@@ -118,21 +123,20 @@ jobs:
             mkdir -p "$SYSROOT/lib/rustlib"
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
-          
-      - name: 8. 刷新内核头文件并正式编译固件
+
+      - name: 7. 编译固件
         working-directory: openwrt
         run: |
           make target/linux/compile -j$(nproc)
-          make package/kernel/mac80211/compile -j$(nproc) || true
           make -j$(nproc) || make -j1 V=s
 
-      - name: 9. 上传编译产物
+      - name: 8. 上传 FIT 刷机包
         uses: actions/upload-artifact@v4
         with:
-          name: OpenWrt-${{ inputs.device_profile }}-dnscrypt
-          path: openwrt/bin/targets/*/*/*
+          name: OpenWrt-${{ inputs.device_profile }}-full
+          path: openwrt/bin/targets/taurus/generic/*.itb
 
-      - name: 10. 清理历史旧缓存（保留最新 1 份）
+      - name: 9. 清理旧缓存（仅保留最新 1 份）
         if: always()
         uses: actions/github-script@v7
         with:
@@ -149,5 +153,4 @@ jobs:
                 repo: context.repo.repo,
                 cache_id: cache.id
               });
-              console.log(`已清理旧缓存: ${cache.key} (${Math.round(cache.size_in_bytes / 1024 / 1024)} MB)`);
             }
