@@ -55,11 +55,10 @@ jobs:
             openwrt/staging_dir/toolchain-*
             ~/.cargo/registry
             ~/.cargo/git
-          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
+          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}
           restore-keys: |
-            openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
             openwrt-taurus-v3-
-
+      
       - name: 4. 更新并安装内置 Feeds
         working-directory: openwrt
         run: |
