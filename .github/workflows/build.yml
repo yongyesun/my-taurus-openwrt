@@ -52,7 +52,7 @@ jobs:
         run: |
           # 添加 openwrt-fttr 后端 feed（若 feeds.conf.default 已存在同名源则先清理）
           sed -i '/openwrt-fttr/d' feeds.conf.default
-          echo "src-git fttr https://github.com" >> feeds.conf.default
+          echo "src-git fttr https://github.com/LazuliKao/openwrt-fttr.git" >> feeds.conf.default
 
           ./scripts/feeds update -a
           ./scripts/feeds install -a
@@ -63,7 +63,7 @@ jobs:
 
           # 移除 feed 中可能存在的旧版 LuCI 包，替换为 crysister/luci-app-rtl9617c-fttr
           rm -rf package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
-          git clone --depth 1 https://github.com package/luci-app-fttr
+          git clone --depth 1 https://github.com/crysister/luci-app-rtl9617c-fttr package/luci-app-fttr
 
       - name: 5. 生成 Taurus 架构与目标机型配置
         working-directory: openwrt
