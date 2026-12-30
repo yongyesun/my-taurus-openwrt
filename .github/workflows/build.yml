@@ -50,25 +50,27 @@ jobs:
       - name: 4. 更新并安装官方 Feeds 与 FTTR 模块
         working-directory: openwrt
         run: |
-          # 1. 清理 feeds.conf.default 中可能存在的旧 fttr 源，并写入 LazuliKao/openwrt-fttr
-          sed -i '/openwrt-fttr/d' feeds.conf.default
-          sed -i '/^src-git fttr /d' feeds.conf.default
-          echo "src-git fttr https://github.com/LazuliKao/openwrt-fttr.git" >> feeds.conf.default
-
-          # 2. 更新所有 Feeds
+          # 1. 更新并安装原仓库自带的所有 Feeds
           ./scripts/feeds update -a
-
-          # 3. 兼容 TARGET_taurus 架构标识，并强制重建 feeds 索引（关键！）
-          find feeds/fttr -name "Makefile" -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} +
-          ./scripts/feeds update -i
-
-          # 4. 清理内置源中可能存在的同名旧包，并强制安装 fttr feed
-          rm -rf package/feeds/*/openwrt-fttr package/feeds/*/tyfza1-cane-fpga package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
           ./scripts/feeds install -a
-          ./scripts/feeds install -f -a -p fttr
+
+          # 2. 清理内置源中可能存在的同名旧包
+          rm -rf package/feeds/*/openwrt-fttr package/feeds/*/tyfza1-cane-fpga package/feeds/*/h3c-fmcs package/feeds/*/fiberhome-fsl package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
+
+          # 3. 直接克隆 LazuliKao/openwrt-fttr 到 package/fttr-src（绕开 feeds.index 索引机制）
+          git clone --depth 1 https://github.com/LazuliKao/openwrt-fttr.git package/fttr-src
+
+          # 4. 兼容 TARGET_taurus 架构标识（同时替换 Makefile 与 Config.in 中的 rtl9617c 标识）
+          find package/fttr-src -type f \( -name "Makefile" -o -name "Config.in" \) -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} +
           
           # 5. 克隆 crysister 增强版 LuCI 界面到 package/ 目录
           git clone --depth 1 https://github.com/crysister/luci-app-rtl9617c-fttr package/luci-app-fttr
+
+          # 6. 强制刷新 OpenWrt 包信息缓存并打印 fttr 包的实际依赖条件
+          rm -rf tmp/
+          make defconfig > /dev/null
+          echo "=== 扫描到的 FTTR 包元数据 ==="
+          grep -A 15 -E "^Package: (openwrt-fttr|luci-app-fttr|luci-app-rtl9617c-fttr|tyfza1-cane-fpga)" tmp/.packageinfo || true
 
       - name: 5. 生成 Taurus 架构与目标机型配置
         working-directory: openwrt
@@ -92,6 +94,7 @@ jobs:
           # 4. 天邑 TYFZA1 FTTR 全光组网控制面（LazuliKao 后端 + crysister 前端）
           CONFIG_PACKAGE_openwrt-fttr=y
           CONFIG_PACKAGE_luci-app-fttr=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-fttr=y
           CONFIG_PACKAGE_kmod-tyfza1-cane-fpga=y
           CONFIG_PACKAGE_ip-full=y
           CONFIG_FTTR_PLATFORM_TIANYI_TYFZA1=y
