@@ -47,12 +47,24 @@ jobs:
             openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
             openwrt-taurus-v3-
 
-      - name: 4. 更新并安装官方 Feeds
+      - name: 4. 更新并安装官方 Feeds 与 FTTR 模块
         working-directory: openwrt
         run: |
+          # 添加 openwrt-fttr 后端 feed（若 feeds.conf.default 已存在同名源则先清理）
+          sed -i '/openwrt-fttr/d' feeds.conf.default
+          echo "src-git fttr https://github.com" >> feeds.conf.default
+
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-          
+          ./scripts/feeds install -a -p fttr
+
+          # 兼容 TARGET_taurus 架构标识（防止 tyfza1-cane-fpga 因依赖 TARGET_rtl9617c 被跳过）
+          find feeds/fttr -name "Makefile" -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} +
+
+          # 移除 feed 中可能存在的旧版 LuCI 包，替换为 crysister/luci-app-rtl9617c-fttr
+          rm -rf package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
+          git clone --depth 1 https://github.com package/luci-app-fttr
+
       - name: 5. 生成 Taurus 架构与目标机型配置
         working-directory: openwrt
         run: |
@@ -72,9 +84,15 @@ jobs:
           # 3. 双核 800MHz PE 协处理器与 Wi-Fi WFO 硬件加速界面
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
 
-          # 4. 天邑 TYFZA1 FTTR 全光组网控制面
-          #CONFIG_PACKAGE_openwrt-fttr=y
-          #CONFIG_PACKAGE_luci-app-fttr=y
+          # 4. 天邑 TYFZA1 FTTR 全光组网控制面（LazuliKao 后端 + crysister 前端）
+          CONFIG_PACKAGE_openwrt-fttr=y
+          CONFIG_PACKAGE_luci-app-fttr=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-fttr=y
+          CONFIG_PACKAGE_kmod-tyfza1-cane-fpga=y
+          CONFIG_PACKAGE_ip-full=y
+          CONFIG_FTTR_PLATFORM_TIANYI_TYFZA1=y
+          # CONFIG_FTTR_PLATFORM_H3C_HM2004_DU is not set
+          # CONFIG_FTTR_PLATFORM_FIBERHOME_AN4475_G2 is not set
 
           # 5. 智能硬件流控 v2（禁用互斥的 v1）与 dnscrypt-proxy2
           # CONFIG_PACKAGE_luci-app-rtl9617c-qos is not set
@@ -85,6 +103,8 @@ jobs:
           make defconfig
           grep -E "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config \
             || { echo "::error::机型 ${{ inputs.device_profile }} 未被选中！"; exit 1; }
+          grep -E "^CONFIG_PACKAGE_openwrt-fttr=y" .config \
+            || { echo "::error::openwrt-fttr 未被正确选中！"; exit 1; }
 
       - name: 6. 修正缓存时间戳
         working-directory: openwrt
@@ -114,7 +134,7 @@ jobs:
             mkdir -p "$SYSROOT/lib/rustlib"
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
-          
+
       - name: 8. 刷新内核头文件并正式编译固件
         working-directory: openwrt
         run: |
@@ -125,7 +145,7 @@ jobs:
       - name: 9. 上传编译产物
         uses: actions/upload-artifact@v4
         with:
-          name: OpenWrt-${{ inputs.device_profile }}-dnscrypt
+          name: OpenWrt-${{ inputs.device_profile }}-fttr-dnscrypt
           path: openwrt/bin/targets/*/*/*
 
       - name: 10. 清理历史旧缓存（保留最新 1 份）
