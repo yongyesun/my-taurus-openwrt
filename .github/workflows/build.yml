@@ -87,7 +87,7 @@ jobs:
           CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y
 
           # FTTR 全光组网控制面与后端
-          CONFIG_PACKAGE_openwrt-fttr=y
+          #CONFIG_PACKAGE_openwrt-fttr=y
           CONFIG_PACKAGE_luci-app-fttr=y
 
           # 社区概览挂件与加密 DNS
@@ -98,7 +98,7 @@ jobs:
 
           make defconfig
           grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config
-          grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
+          #grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
 
       - name: 6. 修正缓存时间戳并准备 Rust 工具链
         working-directory: openwrt
