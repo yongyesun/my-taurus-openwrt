@@ -44,7 +44,8 @@ jobs:
         run: |
           git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
-      - name: 3. 恢复工具链与下载缓存
+      - name: 3. 恢复工具链与下载包缓存
+        id: cache-openwrt
         uses: actions/cache@v4
         with:
           path: |
@@ -54,10 +55,10 @@ jobs:
             openwrt/staging_dir/toolchain-*
             ~/.cargo/registry
             ~/.cargo/git
-          key: taurus-v5-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
+          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-${{ github.run_id }}
           restore-keys: |
-            taurus-v5-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
-            taurus-v5-
+            openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
+            openwrt-taurus-v3-
 
       - name: 4. 更新并安装内置 Feeds
         working-directory: openwrt
