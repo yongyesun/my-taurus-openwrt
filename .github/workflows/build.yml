@@ -47,35 +47,12 @@ jobs:
             openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}-
             openwrt-taurus-v3-
 
-      - name: 4. 更新并安装官方 Feeds 与 FTTR 模块
+      - name: 4. 更新并安装官方 Feeds
         working-directory: openwrt
         run: |
-          # 1. 更新并安装原仓库自带的所有 Feeds
           ./scripts/feeds update -a
           ./scripts/feeds install -a
-
-          # 2. 清理原仓库中可能自带的同名旧版 FTTR 包
-          rm -rf package/feeds/*/openwrt-fttr package/feeds/*/tyfza1-cane-fpga package/feeds/*/h3c-fmcs package/feeds/*/fiberhome-fsl package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
-
-          # 3. 克隆 LazuliKao/openwrt-fttr 并将其中的软件包目录平铺移动到 package/ 下
-          # （关键：OpenWrt 扫描 package/ 深度有限，必须把子目录直接放进 package/ 顶层）
-          git clone --depth 1 https://github.com/LazuliKao/openwrt-fttr.git /tmp/openwrt-fttr
-          rm -rf package/fttr package/tyfza1-cane-fpga package/h3c-fmcs package/fiberhome-fsl package/fttr-omci-agent
-          cp -r /tmp/openwrt-fttr/fttr /tmp/openwrt-fttr/tyfza1-cane-fpga /tmp/openwrt-fttr/h3c-fmcs /tmp/openwrt-fttr/fiberhome-fsl /tmp/openwrt-fttr/fttr-omci-agent package/ 2>/dev/null || true
-
-          # 4. 兼容 TARGET_taurus 架构标识
-          find package/fttr package/tyfza1-cane-fpga package/h3c-fmcs package/fiberhome-fsl -type f \( -name "Makefile" -o -name "Config.in" \) -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} + 2>/dev/null || true
           
-          # 5. 克隆 crysister 增强版 LuCI 界面到 package/ 目录
-          rm -rf package/luci-app-fttr
-          git clone --depth 1 https://github.com/crysister/luci-app-rtl9617c-fttr package/luci-app-fttr
-
-          # 6. 强制刷新 OpenWrt 包元数据缓存并验证是否扫描成功
-          rm -rf tmp/
-          make defconfig > /dev/null
-          echo "=== 扫描到的 FTTR 包元数据 ==="
-          grep -A 12 -E "^Package: (openwrt-fttr|luci-app-fttr|luci-app-rtl9617c-fttr|kmod-tyfza1-cane-fpga)" tmp/.packageinfo || true
-
       - name: 5. 生成 Taurus 架构与目标机型配置
         working-directory: openwrt
         run: |
@@ -83,9 +60,6 @@ jobs:
           CONFIG_TARGET_taurus=y
           CONFIG_TARGET_taurus_generic=y
           CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y
-
-          # 清空原仓库自带的 OVERRIDE_PKGS 锁定，允许编译源码版 fttr
-          CONFIG_OVERRIDE_PKGS=""
 
           # 1. 基础中文 LuCI 后台
           CONFIG_PACKAGE_luci=y
@@ -98,32 +72,23 @@ jobs:
           # 3. 双核 800MHz PE 协处理器与 Wi-Fi WFO 硬件加速界面
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
 
-          # 4. 天邑 TYFZA1 FTTR 全光组网控制面（LazuliKao 后端 + crysister 前端）
-          CONFIG_PACKAGE_openwrt-fttr=y
+          # 4. 天邑 TYFZA1 FTTR 全光组网控制面
+          #CONFIG_PACKAGE_openwrt-fttr=y
           CONFIG_PACKAGE_luci-app-fttr=y
-          CONFIG_PACKAGE_kmod-tyfza1-cane-fpga=y
-          CONFIG_PACKAGE_ip-full=y
-          CONFIG_FTTR_PLATFORM_TIANYI_TYFZA1=y
-          # CONFIG_FTTR_PLATFORM_H3C_HM2004_DU is not set
-          # CONFIG_FTTR_PLATFORM_FIBERHOME_AN4475_G2 is not set
 
           # 5. 智能硬件流控 v2（禁用互斥的 v1）与 dnscrypt-proxy2
           # CONFIG_PACKAGE_luci-app-rtl9617c-qos is not set
           CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2=y
+          
+          CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y
+
           CONFIG_PACKAGE_dnscrypt-proxy2=y
           EOF
 
           make defconfig
           grep -E "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config \
             || { echo "::error::机型 ${{ inputs.device_profile }} 未被选中！"; exit 1; }
-          
-          # 若 openwrt-fttr 仍未选中，打印其在 .config 中的实际状态以便直接定位缺失依赖
-          if ! grep -E "^CONFIG_PACKAGE_openwrt-fttr=y" .config; then
-            echo "::warning::以下为 openwrt-fttr 相关配置项状态："
-            grep -i "fttr" .config || true
-            echo "::error::openwrt-fttr 未被正确选中！"
-            exit 1
-          fi
 
       - name: 6. 修正缓存时间戳
         working-directory: openwrt
@@ -153,7 +118,7 @@ jobs:
             mkdir -p "$SYSROOT/lib/rustlib"
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
-
+          
       - name: 8. 刷新内核头文件并正式编译固件
         working-directory: openwrt
         run: |
@@ -164,7 +129,7 @@ jobs:
       - name: 9. 上传编译产物
         uses: actions/upload-artifact@v4
         with:
-          name: OpenWrt-${{ inputs.device_profile }}-fttr-dnscrypt
+          name: OpenWrt-${{ inputs.device_profile }}-dnscrypt
           path: openwrt/bin/targets/*/*/*
 
       - name: 10. 清理历史旧缓存（保留最新 1 份）
