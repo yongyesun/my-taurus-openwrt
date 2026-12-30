@@ -55,13 +55,14 @@ jobs:
           sed -i '/^src-git fttr /d' feeds.conf.default
           echo "src-git fttr https://github.com/LazuliKao/openwrt-fttr.git" >> feeds.conf.default
 
-          # 2. 更新所有 Feeds（生成 feeds/fttr 目录）
+          # 2. 更新所有 Feeds
           ./scripts/feeds update -a
 
-          # 3. 兼容 TARGET_taurus 架构标识（必须在 feeds install 前执行，否则缓存索引仍认旧架构）
+          # 3. 兼容 TARGET_taurus 架构标识，并强制重建 feeds 索引（关键！）
           find feeds/fttr -name "Makefile" -exec sed -i 's/TARGET_rtl9617c/TARGET_taurus/g' {} +
+          ./scripts/feeds update -i
 
-          # 4. 清理内置源中可能存在的同名旧包，并强制安装 fttr feed（-f 覆盖同名包）
+          # 4. 清理内置源中可能存在的同名旧包，并强制安装 fttr feed
           rm -rf package/feeds/*/openwrt-fttr package/feeds/*/tyfza1-cane-fpga package/feeds/*/luci-app-fttr package/feeds/*/luci-app-rtl9617c-fttr
           ./scripts/feeds install -a
           ./scripts/feeds install -f -a -p fttr
