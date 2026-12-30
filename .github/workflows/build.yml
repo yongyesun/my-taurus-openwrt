@@ -124,10 +124,12 @@ jobs:
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
 
-      - name: 7. 编译固件
+      - name: 7. 刷新内核头文件并正式编译固件
         working-directory: openwrt
         run: |
+          make target/linux/clean
           make target/linux/compile -j$(nproc)
+          make package/kernel/mac80211/compile -j$(nproc) || true
           make -j$(nproc) || make -j1 V=s
 
       - name: 8. 上传 FIT 刷机包
