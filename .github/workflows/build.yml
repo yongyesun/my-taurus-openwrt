@@ -99,15 +99,22 @@ jobs:
           make defconfig
           grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config
           #grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
-
-      - name: 6. 修正缓存时间戳并准备 Rust 工具链
+          
+      - name: 6. 准备工具链与 Rust 环境
         working-directory: openwrt
         run: |
-          find staging_dir/host staging_dir/hostpkg staging_dir/toolchain-* -type f -exec touch {} + 2>/dev/null || true
           make download -j$(nproc)
-          make tools/install -j$(nproc)
-          make toolchain/install -j$(nproc)
 
+          # 如果精确命中缓存，仅刷新产物时间戳并跳过耗时 30 分钟的 tools/toolchain 重编
+          if [ "${{ steps.cache-restore.outputs.cache-hit }}" == "true" ]; then
+            echo "命中工具链缓存，跳过重复编译..."
+            find staging_dir -type f -exec touch {} + 2>/dev/null || true
+          else
+            make tools/install -j$(nproc)
+            make toolchain/install -j$(nproc)
+          fi
+
+          # 检查 rustc 是否已存在于缓存中，不存在才编译
           RUSTC_BIN=$(find staging_dir -name "rustc" -type f -executable 2>/dev/null | head -n 1)
           if [ -z "$RUSTC_BIN" ]; then
             make package/feeds/packages/rust/host/compile -j$(nproc)
