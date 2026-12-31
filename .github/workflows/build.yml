@@ -161,7 +161,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OpenWrt-${{ inputs.device_profile }}-full
-          path: openwrt/bin/targets/taurus/generic/*.itb
+          path: openwrt/bin/targets/*/*/*
 
       - name: 9. 清理旧缓存（仅保留最新 1 份）
         if: always()
