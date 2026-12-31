@@ -58,12 +58,17 @@ jobs:
           key: openwrt-taurus-v4-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}
           restore-keys: |
             openwrt-taurus-v4-
-
+            
       - name: 4. 更新并安装内置 Feeds
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+          # 同步主仓库最新的 WFO 头文件到 feeds/rtl9617c/rtl9617c-wfo，避免本地旧头文件遮蔽内核头文件
+          if [ -f target/linux/taurus/files-6.18/include/linux/rtl9617c-wfo.h ] && [ -d feeds/rtl9617c/rtl9617c-wfo/include/linux ]; then
+            cp -f target/linux/taurus/files-6.18/include/linux/rtl9617c-wfo.h feeds/rtl9617c/rtl9617c-wfo/include/linux/
+          fi
 
       - name: 5. 生成全功能配置
         working-directory: openwrt
@@ -80,25 +85,25 @@ jobs:
           # 全套 Taurus 硬件控制与卸载
           CONFIG_PACKAGE_luci-app-rtl9617c-pon=y
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
-          #CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
+          CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
           CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2=y
           CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
-          #CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
           CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y
 
           # FTTR 全光组网控制面与后端
-          #CONFIG_PACKAGE_openwrt-fttr=y
+          CONFIG_PACKAGE_openwrt-fttr=y
           CONFIG_PACKAGE_luci-app-fttr=y
 
           # 社区概览挂件与加密 DNS
           CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y
-          #CONFIG_PACKAGE_luci-app-rtl9617c-client-stats=y
+          CONFIG_PACKAGE_luci-app-rtl9617c-client-stats=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
           EOF
 
           make defconfig
           grep -q "^CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device_profile }}=y" .config
-          #grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
+          grep -q "^CONFIG_PACKAGE_openwrt-fttr=y" .config
           
       - name: 6. 准备工具链与 Rust 环境
         working-directory: openwrt
