@@ -44,9 +44,9 @@ jobs:
         run: |
           git clone --depth 1 -b refactor https://github.com/lyq1996/rtl9617c-openwrt.git openwrt
 
-      - name: 3. 恢复工具链与下载包缓存
-        id: cache-openwrt
-        uses: actions/cache@v4
+      - name: 3. 恢复工具链与下载缓存
+        id: cache-restore
+        uses: actions/cache/restore@v4
         with:
           path: |
             openwrt/dl
@@ -55,10 +55,10 @@ jobs:
             openwrt/staging_dir/toolchain-*
             ~/.cargo/registry
             ~/.cargo/git
-          key: openwrt-taurus-v3-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}
+          key: openwrt-taurus-v4-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}
           restore-keys: |
-            openwrt-taurus-v3-
-      
+            openwrt-taurus-v4-
+
       - name: 4. 更新并安装内置 Feeds
         working-directory: openwrt
         run: |
@@ -80,7 +80,7 @@ jobs:
           # 全套 Taurus 硬件控制与卸载
           CONFIG_PACKAGE_luci-app-rtl9617c-pon=y
           CONFIG_PACKAGE_luci-app-rtl9617c-pe=y
-          CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
+          #CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
           CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2=y
           CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
           CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
@@ -124,6 +124,19 @@ jobs:
             cp -rn "$SRC_SYSROOT/lib/rustlib/aarch64-unknown-linux-musl" "$SYSROOT/lib/rustlib/"
           fi
 
+      - name: 6.5 立即保存工具链缓存 (无需等待最终固件编译完成)
+        if: steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            openwrt/dl
+            openwrt/staging_dir/host
+            openwrt/staging_dir/hostpkg
+            openwrt/staging_dir/toolchain-*
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: openwrt-taurus-v4-${{ hashFiles('openwrt/toolchain/Makefile', 'openwrt/tools/Makefile') }}
+          
       - name: 7. 刷新内核头文件并正式编译固件
         working-directory: openwrt
         run: |
