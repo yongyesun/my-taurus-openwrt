@@ -83,7 +83,7 @@ jobs:
           #CONFIG_PACKAGE_kmod-rtl9617c-wfo=y
           CONFIG_PACKAGE_luci-app-rtl9617c-qos-v2=y
           CONFIG_PACKAGE_luci-app-rtl9617c-iptv-v2=y
-          CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
+          #CONFIG_PACKAGE_luci-app-rtl9617c-multiwan=y
           CONFIG_PACKAGE_luci-app-rtl9617c-fxs=y
 
           # FTTR 全光组网控制面与后端
@@ -92,7 +92,7 @@ jobs:
 
           # 社区概览挂件与加密 DNS
           CONFIG_PACKAGE_luci-app-rtl9617c-status-temp=y
-          CONFIG_PACKAGE_luci-app-rtl9617c-client-stats=y
+          #CONFIG_PACKAGE_luci-app-rtl9617c-client-stats=y
           CONFIG_PACKAGE_dnscrypt-proxy2=y
           EOF
 
